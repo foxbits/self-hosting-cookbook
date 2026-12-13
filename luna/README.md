@@ -117,7 +117,7 @@ Make sure that you setup the environment variables correctly.
 
 Then use:
 - `make pull-repos` - to `git pull` the fork checkout at `OPENWEBUI_PATH` (same pattern as [`agents-stack`](../agents-stack/))
-- `make build-base` - to build the fork's `Dockerfile` (slim flavor, `USE_SLIM=true`) into the `OPENWEBUI_BASE_IMAGE` tag
+- `make build-base` - to build the fork's `Dockerfile` into the `OPENWEBUI_BASE_IMAGE` tag
 - `make build` - to build the base image and then the branding overlay (`Dockerfile` in this directory, `static/` assets)
 - `make run` - to just run the system (basic docker compose up command); additionaly it will also create the database `openwebui` on first run, if connected to postgres, since the application itself does not create it
 - `make run-update` - to first update the fork (pull-repos), rebuild everything (build), and then run it (run)

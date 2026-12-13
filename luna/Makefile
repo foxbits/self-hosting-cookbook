@@ -9,7 +9,7 @@ build-base:
 	if [ -z "$$OPENWEBUI_PATH" ]; then echo "Error: OPENWEBUI_PATH not set in $(ENV_FILE) or .env.default"; exit 1; fi; \
 	: "$${OPENWEBUI_BASE_IMAGE:=luna-openwebui-base:local}"; \
 	HASH=$$(git -C "$$OPENWEBUI_PATH" rev-parse --short HEAD 2>/dev/null || echo dev-build); \
-	docker build -f "$$OPENWEBUI_PATH/Dockerfile" -t "$$OPENWEBUI_BASE_IMAGE" --build-arg USE_SLIM=true --build-arg BUILD_HASH="$$HASH" "$$OPENWEBUI_PATH"
+	docker build -f "$$OPENWEBUI_PATH/Dockerfile" -t "$$OPENWEBUI_BASE_IMAGE" --build-arg --build-arg BUILD_HASH="$$HASH" "$$OPENWEBUI_PATH"
 
 build:
 	$(MAKE) build-base
