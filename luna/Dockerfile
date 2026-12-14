@@ -1,6 +1,5 @@
-# Base image built from the fork (see Makefile `build-base` + OPENWEBUI_PATH);
-# defaults to the local tag so a stale upstream image can never sneak in.
-ARG BASE_IMAGE=luna-openwebui-base:local
+# Branding overlay on the official OpenWebUI image (standard, non-slim).
+ARG BASE_IMAGE=ghcr.io/open-webui/open-webui:main
 FROM ${BASE_IMAGE}
 
 COPY static/apple-touch-icon.png /app/build/static/apple-touch-icon.png
