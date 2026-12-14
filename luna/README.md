@@ -213,6 +213,14 @@ Go to your `WEBUI_URL`. With OAUTH on by default, you will just have to login wi
 5. Verify the network path from the OpenWebUI container: `docker exec luna-openwebui curl -s http://luna-open-terminal:8000/health` should print `{"status":"ok"}`. If it errors, the two containers cannot see each other on `home-lab-net`.
 6. Confirm the loop with a prompt such as "what operating system are you running on?" - the model should run a command in the terminal and answer from its output.
 
+**Making the terminal available to an automation:** [automations](https://docs.openwebui.com/features/automations/) run in the background and can drive the same machine.
+1. Grant access first: the machine list in an automation editor only lists connections the account may use, so check the connection's `Access` grants. Non-admin users also need the `Features > Automations` permission (off by default) - enable it in Settings -> Groups, or leave it to admins.
+2. Open User Menu -> Automations -> `+` -> Create manually, then under **Properties** pick the machine in the **Machine** list and, if the job should always start in the same place, fill in **Working Directory**. The run starts in that folder and runs commands there; leaving it empty starts in the machine's default folder.
+3. If you would rather not set it per automation, set it once on the model: Workspace -> Models -> edit the model -> **Default machine** (the model's **Machine** capability is on by default). A machine picked in the automation editor overrides the model's.
+4. Keep the work reproducible: agents write into the terminal's per-user home, so a scheduled job should use a fixed folder (and, for anything important, a small script committed there) rather than relying on whatever an earlier interactive session left behind.
+
+Two limits to plan around: an automation gets the machine's command and file tools but **not** the user-shell tools, which belong to the interactive terminal pane; and an automation pointed at a coding agent (`<agent>/<model>`) needs a machine and always posts its result to a chat - that requires an agent CLI signed in inside the container, which this stack's `latest` image does not preinstall (the upstream `agents` image adds Codex and Claude Code). Runs execute with the automation creator's account, so the creator's access grants are what apply.
+
 The terminal runs in multi-user mode (`OPEN_TERMINAL_MULTI_USER=true`), so each OpenWebUI user gets a separate home folder under `/home` and the file browser only shows their own files. This separates workspaces; it is not a boundary between users, see the Security section below.
 
 ### Back-up
