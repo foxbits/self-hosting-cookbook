@@ -9,6 +9,7 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
     - [For your user](#for-your-user)
     - [For the server](#for-the-server)
     - [Configure crw as search + web fetcher](#configure-crw-as-search--web-fetcher)
+    - [Connect Open Terminal](#connect-open-terminal)
   - [Back-up](#back-up)
 
 
@@ -16,6 +17,7 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
 
 The setup starts the following services:
 - [OpenWebUI](https://docs.openwebui.com/) at port `9707` - can be accessed in browser at [http://localhost:9707](http://localhost:9707)
+- [Open Terminal](https://docs.openwebui.com/features/open-terminal/) as `luna-open-terminal` - a sandboxed Linux workstation (Python, Node, build tools, Chromium, XFCE desktop, LibreOffice, LaTeX) that the model can run commands in, with a file browser and terminal pane beside the chat. It publishes **no host port**: it is reachable only from the OpenWebUI container at `http://luna-open-terminal:8000`, and OpenWebUI proxies the browser traffic.
 
 This stack depends on a SQL database (PostgreSQL) for pgvector and Redis/Valkey for caching. By default it is configured to use a [`datastore-sql`](../datastore-sql/) and [`datastore-memory`](../datastore-memory/) instances already running on the same docker network (`home-lab-net`).
 
@@ -45,6 +47,9 @@ The setup uses the [`.env`](.env) file to define settings used in the docker com
 
 **Branding overlay base image (official upstream):**
 - `OPENWEBUI_BASE_IMAGE`: official OpenWebUI image that the local `Dockerfile` overlays branding onto (default: `ghcr.io/open-webui/open-webui:main` — the standard rolling `main`/`latest` image, not the `-slim` variant). Pin a release tag such as `ghcr.io/open-webui/open-webui:vX.Y.Z` for reproducible deployments.
+
+**Open Terminal (agent terminal container):**
+- `OPEN_TERMINAL_API_KEY`: the key OpenWebUI uses to reach the terminal container (generate with `openssl rand -hex 32`) - anyone holding it can run commands in the sandbox, so treat it like a root password. Set it, restart, then add the connection in the UI (see [Connect Open Terminal](#connect-open-terminal)).
 
 **Model Configuration:**
 - `DEFAULT_MODELS`: main chat model (default: `moonshotai/kimi-k2.6`) - make sure to use the exact naming from your provider
@@ -115,9 +120,10 @@ You will have to have `docker` and `docker compose` installed on the host machin
 Make sure that you setup the environment variables correctly.
 
 Then use:
+- `make pull` - pull the latest Open Terminal image (the OpenWebUI image is built locally instead)
 - `make build` - pull the latest official OpenWebUI base image and build the branding overlay (`Dockerfile` in this directory, `static/` assets)
 - `make run` - to just run the system (basic docker compose up command); additionaly it will also create the database `openwebui` on first run, if connected to postgres, since the application itself does not create it
-- `make run-update` - to first rebuild the overlay from the latest official image (build), and then run it (run)
+- `make run-update` - to first pull the terminal image, then rebuild the overlay from the latest official image (build), and then run it (run)
 
 OpenWebUI will be available at [http://localhost:9707](http://localhost:9707).
 
@@ -194,8 +200,24 @@ Go to your `WEBUI_URL`. With OAUTH on by default, you will just have to login wi
 1. [`agents-stack`](./../agents-stack/) `crw` exposes the Firecrawl v2 surface OpenWebUI `main` calls (`POST /v2/search`, `/v2/scrape`, plus `/v2/crawl|map|extract`) under the canonical `/firecrawl/*` prefix (root `/v2/*` is a deprecated alias of the same handlers). That is why `FIRECRAWL_API_BASE_URL=http://crw:3000/firecrawl` — OpenWebUI appends `/v2/...` itself.
 2. The `.env` defaults already select direct search plus crw fetch (`WEB_SEARCH_ENGINE=searxng`, `WEB_LOADER_ENGINE=firecrawl`); the Admin Panel values above just mirror them into the DB. After changing `.env`, restart (`make run`) so the env seeds the config.
 
+#### Connect Open Terminal
+1. Generate a key with `openssl rand -hex 32`, set it as `OPEN_TERMINAL_API_KEY` in `.env`, and restart the stack (`make run`).
+2. Go to Settings -> Integrations -> Open Terminal (the **Machines** section, not **Tools**) and click `+`:
+   1. **URL**: `http://luna-open-terminal:8000` - the in-network container name and container port. `localhost` would point at the OpenWebUI container itself, so it never works here.
+   2. **API Key**: the value from `.env`.
+   3. **Auth**: leave it on `Bearer` - it is the only mode that also authenticates the terminal pane, desktop and streamed output websockets.
+   4. **Advanced -> Chat Uploads**: leave it on `Filesystem`, so a file attached in chat is written into the terminal's working folder and the model opens it with its own tools.
+3. Save, make sure the toggle next to the connection is on, and refresh the page. The `Access` button limits the machine to specific users or groups.
+4. In a chat, click the cloud icon in the message input and select the machine. Multi-step shell work needs a model with strong native tool calling (`DEFAULT_FUNCTION_CALLING_MODE=native` is already set); small models fail at the loop even when they can emit a tool call.
+5. Verify the network path from the OpenWebUI container: `docker exec luna-openwebui curl -s http://luna-open-terminal:8000/health` should print `{"status":"ok"}`. If it errors, the two containers cannot see each other on `home-lab-net`.
+6. Confirm the loop with a prompt such as "what operating system are you running on?" - the model should run a command in the terminal and answer from its output.
+
+The terminal runs in multi-user mode (`OPEN_TERMINAL_MULTI_USER=true`), so each OpenWebUI user gets a separate home folder under `/home` and the file browser only shows their own files. This separates workspaces; it is not a boundary between users, see the Security section below.
+
 ### Back-up
 
 The configuration and data will be stored in the `openwebui-data` Docker volume and in the `openwebui` PostgreSQL database - so back this up.
+
+The terminal workspace - every file an agent creates, including the per-user home folders - lives in the `open-terminal-data` Docker volume. Back that up too if the files matter. `make delete-volume` removes it together with `openwebui-data`.
 
 Also back up the `.env` file (contains API keys and configuration).
