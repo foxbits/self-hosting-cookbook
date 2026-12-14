@@ -11,6 +11,7 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
     - [Configure crw as search + web fetcher](#configure-crw-as-search--web-fetcher)
     - [Connect Open Terminal](#connect-open-terminal)
   - [Back-up](#back-up)
+  - [Security](#security)
 
 
 ## Understanding the setup
@@ -221,3 +222,14 @@ The configuration and data will be stored in the `openwebui-data` Docker volume 
 The terminal workspace - every file an agent creates, including the per-user home folders - lives in the `open-terminal-data` Docker volume. Back that up too if the files matter. `make delete-volume` removes it together with `openwebui-data`.
 
 Also back up the `.env` file (contains API keys and configuration).
+
+### Security
+
+Open Terminal is a remote command-execution service, so treat it accordingly. See the [upstream security policy](https://github.com/open-webui/open-terminal/blob/main/SECURITY.md) for the authoritative trust model; the points that matter for this stack:
+
+- **`OPEN_TERMINAL_API_KEY` is a full-access credential.** Anyone holding it can run any command, read any file the service can reach, and install whatever they want. Treat it like a root password, keep it only in `.env`, and rotate it by changing the value and updating the connection in the UI.
+- **The container ships passwordless `sudo`.** Reaching root *inside* the container is documented behaviour of the full image, and it is needed for runtime package installs. That root is confined to the container, not the host — but do not mount the Docker socket into this service, as that would hand it the host's daemon.
+- **No host port is published.** Only `luna-openwebui` reaches it, over `home-lab-net`, and OpenWebUI proxies the browser traffic through the authenticated session. Do not add a `ports:` entry or a reverse-proxy route for `8000`; that would put an API key as the only barrier in front of command execution.
+- **The sandbox shares `home-lab-net`.** It can reach the other containers on that network, including `datastore-sql:5432` and `datastore-memory:6379` (Redis/Valkey, which has no password in this lab). To keep that blast radius small, this service receives **only** its `OPEN_TERMINAL_*` variables — it has no `env_file`, so `POSTGRES_PASSWORD`, `WEBUI_SECRET_KEY`, `OPENAI_API_KEY` and `FIRECRAWL_API_KEY` never enter its environment where an agent could read them. If you want a hard boundary instead of good hygiene, attach `luna-openwebui` and `luna-open-terminal` to a dedicated docker network and drop `home-lab-net` from the terminal service.
+- **Multi-user mode is not a security boundary.** `OPEN_TERMINAL_MULTI_USER=true` gives every OpenWebUI user their own Linux account and home folder, which keeps day-to-day work apart, but all users share one kernel, process list, network stack, CPU and memory, and root inside the container is reachable. Run it only where every user of this instance is equally trusted. For mutually untrusted users, the upstream answer is one container per user via [Terminals](https://github.com/open-webui/terminals), which requires an enterprise license.
+- **Everything the agent reads reaches your model provider.** Files you attach, repositories you clone and pages the model fetches are copied into the LLM context. Treat terminal/web content as untrusted input — a prompt injected into a fetched page is an instruction your model may follow with shell access — and restrict the machine to specific users or groups with the connection's `Access` grants.
