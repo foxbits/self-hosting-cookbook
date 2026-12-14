@@ -166,8 +166,8 @@ run-update:
 update-run: run-update
 ```
 
-**Build-from-source / overlay service** (luna, agents-stack): add a `build` target and have
-`run-update` build first:
+**Build-from-source / overlay service** (agents-stack builds from source; luna overlays the
+official image): add a `build` target and have `run-update` build first:
 ```makefile
 build:
 	docker compose pull

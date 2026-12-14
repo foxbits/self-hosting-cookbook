@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        BASE_IMAGE: ${OPENWEBUI_BASE_IMAGE:-luna-openwebui-base:local}
+        BASE_IMAGE: ${OPENWEBUI_BASE_IMAGE:-ghcr.io/open-webui/open-webui:main}
     container_name: luna-openwebui
     restart: unless-stopped
     ports:
