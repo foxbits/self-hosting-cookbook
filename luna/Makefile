@@ -1,4 +1,7 @@
-.PHONY: build run run-update update-run create-db delete-db delete-volume
+.PHONY: pull build run run-update update-run create-db delete-db delete-volume
+
+pull:
+	docker compose pull open-terminal
 
 build:
 	docker compose build --pull
@@ -14,7 +17,7 @@ delete-db:
 	fi
 
 delete-volume:
-	docker volume rm luna_openwebui-data
+	docker volume rm -f luna_openwebui-data luna_open-terminal-data
 
 run:
 	docker compose down
@@ -22,6 +25,7 @@ run:
 	docker compose up -d
 
 run-update:
+	$(MAKE) pull
 	$(MAKE) build
 	$(MAKE) run
 
