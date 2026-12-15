@@ -47,5 +47,6 @@ clean-disk:
 	sudo find /var/log -type f -name "*.gz" -delete
 	sudo find /var/log -type f -name "*.1" -delete
 	docker system prune -f 2>/dev/null || true
+	docker image prune -a -f 2>/dev/null || true
 	@echo "=== Disk after ==="
 	@df -h /

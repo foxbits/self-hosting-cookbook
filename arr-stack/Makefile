@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 -include .env
-.PHONY: pull run run-update update-run clean-override generate-override
+.PHONY: pull run run-update update-run clean-override generate-override clean-disk
 
 pull:
 	docker compose pull
@@ -43,5 +43,10 @@ run:
 run-update:
 	$(MAKE) pull
 	$(MAKE) run
+	$(MAKE) clean-disk
 
 update-run: run-update
+
+clean-disk:
+	docker system prune -f
+	docker image prune -a -f

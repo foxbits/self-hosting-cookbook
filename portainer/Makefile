@@ -1,4 +1,4 @@
-.PHONY: build run run-update update-run
+.PHONY: build run run-update update-run clean-disk
 
 build:
 	docker compose pull
@@ -11,6 +11,11 @@ run:
 run-update:
 	$(MAKE) build
 	$(MAKE) run
+	$(MAKE) clean-disk
 
 # Alias for run-update
 update-run: run-update
+
+clean-disk:
+	docker system prune -f
+	docker image prune -a -f

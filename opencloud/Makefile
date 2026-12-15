@@ -1,5 +1,5 @@
 SHELL := /bin/sh
-.PHONY: pull init-config init-storage run run-update update-run
+.PHONY: pull init-config init-storage run run-update update-run clean-disk
 
 pull:
 	docker compose pull
@@ -30,6 +30,11 @@ run:
 run-update:
 	$(MAKE) pull
 	$(MAKE) run
+	$(MAKE) clean-disk
 
 # Alias for run-update
 update-run: run-update
+
+clean-disk:
+	docker system prune -f
+	docker image prune -a -f
