@@ -10,6 +10,8 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
     - [For the server](#for-the-server)
     - [Configure crw as search + web fetcher](#configure-crw-as-search--web-fetcher)
     - [Connect Open Terminal](#connect-open-terminal)
+  - [Tools](#tools)
+    - [Smart Browser](#smart-browser)
   - [Back-up](#back-up)
   - [Security](#security)
 
@@ -222,6 +224,98 @@ Go to your `WEBUI_URL`. With OAUTH on by default, you will just have to login wi
 Two limits to plan around: an automation gets the machine's command and file tools but **not** the user-shell tools, which belong to the interactive terminal pane; and an automation pointed at a coding agent (`<agent>/<model>`) needs a machine and always posts its result to a chat - that requires an agent CLI signed in inside the container, which this stack's `latest` image does not preinstall (the upstream `agents` image adds Codex and Claude Code). Runs execute with the automation creator's account, so the creator's access grants are what apply.
 
 The terminal runs in multi-user mode (`OPEN_TERMINAL_MULTI_USER=true`), so each OpenWebUI user gets a separate home folder under `/home` and the file browser only shows their own files. This separates workspaces; it is not a boundary between users, see the Security section below.
+
+### Tools
+
+These tools are baked into the Open Terminal image as CLI commands with generated skills. Each tool lives in `luna/tools/<tool-name>/`; see [`tools/AGENTS.md`](./tools/AGENTS.md) for the conventions used to add more.
+
+#### Smart Browser
+
+The Open Terminal image includes a code-callable `smart-browser` CLI for browsing web pages as Markdown, including JavaScript-rendered single-page applications. The agent should call the installed command directly; **do not use `node smart-browser`** - `/usr/local/bin/smart-browser` is a wrapper that runs Node for you.
+
+```bash
+smart-browser tools --json
+smart-browser help browse
+smart-browser call browse '{"url":"https://www.browserscan.net/"}'
+smart-browser call browse '{"url":"https://www.browserscan.net/"}' --raw
+```
+
+For code that needs to parse or filter the result before returning it to the model, call the CLI from Python (or Node) with `--raw`; the JSON response has the page Markdown in `data.markdown`:
+
+```python
+import json
+import subprocess
+
+
+def browse(url):
+    result = subprocess.run(
+        ["smart-browser", "call", "browse", json.dumps({"url": url}), "--raw"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+page = browse("https://example.com")
+print(page["data"]["markdown"][:2000])
+```
+
+**Skill for new and existing terminal users**
+
+New per-user Linux accounts get the skill automatically from `/etc/skel/.agents/skills/smart-browser/SKILL.md`. Existing per-user homes in the `open-terminal-data` volume do not get it on image rebuild, so copy it for all existing users with:
+
+```bash
+docker exec -u root luna-open-terminal sh -c '
+  for home in /home/*; do
+    [ -d "$home" ] || continue
+    install -d "$home/.agents/skills/smart-browser"
+    install -m 0644 /etc/skel/.agents/skills/smart-browser/SKILL.md "$home/.agents/skills/smart-browser/SKILL.md"
+    chown -R --reference="$home" "$home/.agents"
+  done
+'
+```
+
+To copy it for one specific Linux account (list accounts with `docker exec -u root luna-open-terminal ls /home`), replace `<username>` in:
+
+```bash
+docker exec -u root luna-open-terminal sh -c '
+  home=/home/<username>
+  install -d "$home/.agents/skills/smart-browser"
+  install -m 0644 /etc/skel/.agents/skills/smart-browser/SKILL.md "$home/.agents/skills/smart-browser/SKILL.md"
+  chown -R --reference="$home" "$home/.agents"
+'
+```
+
+Alternatively, a user can generate it in their own Open Terminal session (no root needed):
+
+```bash
+mkdir -p ~/.agents/skills/smart-browser
+smart-browser tools --skill ~/.agents/skills/smart-browser/SKILL.md
+```
+
+**Configure the skill in OpenWebUI**
+
+1. Make sure the `luna-open-terminal` overlay image is built and running (`make build`, then `make run`) and the machine connection is enabled.
+2. **Use the terminal-provided skill (automatic):** after refreshing Open WebUI, the skill from the machine appears in a chat's `$` skill picker and in the model skill manifest as `terminal:smart-browser` (requires Open WebUI to support skills from a connected terminal). Select it with `$` in a chat, or attach it to a model via **Workspace -> Models -> edit model -> Skills** if your version lists the terminal skill there. The model loads the skill with `view_skill` and then runs the `smart-browser` commands through the Open Terminal tools.
+3. **Import it manually (alternative):** export the generated skill on the host, then import it in Open WebUI:
+
+   ```bash
+   docker exec luna-open-terminal cat /etc/skel/.agents/skills/smart-browser/SKILL.md > smart-browser-SKILL.md
+   ```
+
+   In Open WebUI go to **Workspace -> Skills -> Import** and upload `smart-browser-SKILL.md` (or click **Create** and paste its contents). The frontmatter fills in the skill name (`smart-browser` / "Smart Browser") and description. Save it and set its access as needed. Attach it to a model under **Workspace -> Models -> edit model -> Skills**, or invoke it per chat with `$`.
+4. **Make sure the model has the terminal:** in chat, click the cloud/machine icon and select `luna-open-terminal`; use a model with native function calling enabled (`DEFAULT_FUNCTION_CALLING_MODE=native`).
+5. **If you do not want to use skills**, add this to the model's system prompt or the chat instead:
+
+   ```text
+   In Open Terminal, use the `smart-browser` CLI to browse web pages:
+   - `smart-browser call browse '{"url":"https://example.com"}'`
+   - `smart-browser call browse '{"url":"https://example.com"}' --raw` to get JSON for parsing in code (`data.markdown` is the page content)
+   Use this instead of requests, urllib, curl, or similar HTTP clients. It supports JavaScript-rendered SPAs. Only print the filtered result you need, not the full page.
+   ```
+
+The agent calls `smart-browser` directly through the Open Terminal shell/code tool; it does not need to know where the script lives or run `node` explicitly.
 
 ### Back-up
 
