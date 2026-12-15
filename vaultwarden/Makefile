@@ -1,4 +1,4 @@
-.PHONY: pull run run-update update-run create-db delete-db generate-admin-token
+.PHONY: pull run run-update update-run create-db delete-db generate-admin-token clean-disk
 
 pull:
 	docker compose pull
@@ -28,9 +28,14 @@ run:
 run-update:
 	$(MAKE) pull
 	$(MAKE) run
+	$(MAKE) clean-disk
 
 # Alias for run-update
 update-run: run-update
+
+clean-disk:
+	docker system prune -f
+	docker image prune -a -f
 
 # Interactive helper, called automatically by `run` on every invocation (and so
 # also by `run-update`). Its guards make it a no-op unless it is a first run,

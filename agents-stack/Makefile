@@ -1,4 +1,4 @@
-.PHONY: pull build pull-repos run run-update update-run generate-settings
+.PHONY: pull build pull-repos run run-update update-run generate-settings clean-disk
 
 SEARXNG_DIR := searxng/core-config
 TEMPLATE := ./settings-template.yml
@@ -50,6 +50,11 @@ run-update:
 	$(MAKE) pull-repos
 	$(MAKE) build
 	$(MAKE) run
+	$(MAKE) clean-disk
 
 # Alias for run-update
 update-run: run-update
+
+clean-disk:
+	docker system prune -f
+	docker image prune -a -f
