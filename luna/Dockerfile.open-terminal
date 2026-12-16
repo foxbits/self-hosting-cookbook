@@ -1,0 +1,21 @@
+# Overlay on the official Open Terminal image: adds local CLI tools and their generated skills.
+ARG BASE_IMAGE=ghcr.io/open-webui/open-terminal:latest
+FROM ${BASE_IMAGE}
+
+USER root
+
+COPY tools/smart-browser/ /opt/smart-browser/
+COPY open-terminal-entrypoint.sh /usr/local/bin/luna-open-terminal-entrypoint.sh
+
+RUN install -d -m 0755 /etc/smart-browser /etc/skel/.agents/skills/smart-browser /home/user/.agents/skills/smart-browser \
+    && printf '%s\n' '#!/bin/sh' 'exec node /opt/smart-browser/smart-browser.mjs "$@"' > /usr/local/bin/smart-browser \
+    && chmod 0755 /usr/local/bin/smart-browser /usr/local/bin/luna-open-terminal-entrypoint.sh \
+    && /usr/local/bin/smart-browser tools --skill > /etc/skel/.agents/skills/smart-browser/SKILL.md \
+    && cp /etc/skel/.agents/skills/smart-browser/SKILL.md /home/user/.agents/skills/smart-browser/SKILL.md \
+    && chown -R user:user /home/user/.agents /etc/smart-browser \
+    && chmod -R a+rX /opt/smart-browser /etc/skel/.agents /home/user/.agents
+
+USER user
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/luna-open-terminal-entrypoint.sh"]
+CMD ["run"]

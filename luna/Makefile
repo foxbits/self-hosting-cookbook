@@ -1,7 +1,7 @@
 .PHONY: pull build run run-update update-run create-db delete-db delete-volume clean-disk
 
 pull:
-	docker compose pull open-terminal
+	@echo "Both luna services build from local Dockerfiles; run 'make build' to pull refreshed base images."
 
 build:
 	docker compose build --pull
@@ -25,7 +25,6 @@ run:
 	docker compose up -d
 
 run-update:
-	$(MAKE) pull
 	$(MAKE) build
 	$(MAKE) run
 	$(MAKE) clean-disk
