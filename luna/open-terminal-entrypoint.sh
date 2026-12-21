@@ -5,6 +5,14 @@ ENV_DIR="/etc/smart-browser"
 ENV_FILE="${ENV_DIR}/smart-browser.env"
 MOUNTINFO_FILE="/proc/self/mountinfo"
 HOME_ROOT="/home"
+HOST_UID="${STACK_UID:-1000}"
+HOST_GID="${STACK_GID:-1000}"
+
+if ! [[ "$HOST_UID" =~ ^[0-9]+$ && "$HOST_GID" =~ ^[0-9]+$ ]]; then
+    echo "luna-open-terminal: invalid STACK_UID/STACK_GID (${HOST_UID}/${HOST_GID}); skipping host access setup" >&2
+    HOST_UID=""
+    HOST_GID=""
+fi
 
 allocate_uid() {
     local username="$1"
@@ -41,6 +49,42 @@ allocate_uid() {
     done
 
     return 1
+}
+
+grant_host_access() {
+    local mount_point="$1"
+    local owner_uid="$2"
+    local owner_gid="$3"
+    local access_acl default_acl setfacl_bin
+
+    if [ -z "$HOST_UID" ]; then
+        return 0
+    fi
+
+    setfacl_bin="$(command -v setfacl || true)"
+    if [ -z "$setfacl_bin" ]; then
+        echo "luna-open-terminal: setfacl is not installed; skipping host access for ${mount_point}" >&2
+        return 0
+    fi
+
+    access_acl="u::rwX,g::rwX"
+    default_acl="u::rwx,g::rwx,o::r-x"
+    if [ "$HOST_UID" != "$owner_uid" ]; then
+        access_acl="${access_acl},u:${owner_uid}:rwX,u:${HOST_UID}:rwX"
+        default_acl="${default_acl},u:${owner_uid}:rwx,u:${HOST_UID}:rwx"
+    fi
+    if [ "$HOST_GID" != "$owner_gid" ]; then
+        access_acl="${access_acl},g:${HOST_GID}:rwX"
+        default_acl="${default_acl},g:${HOST_GID}:rwx"
+    fi
+
+    if ! sudo "$setfacl_bin" -R -P -m "$access_acl" "$mount_point"; then
+        echo "luna-open-terminal: could not apply access ACL to ${mount_point}" >&2
+        return 0
+    fi
+    if ! sudo find "$mount_point" -type d -exec "$setfacl_bin" -d -m "$default_acl" {} +; then
+        echo "luna-open-terminal: could not apply default ACL to ${mount_point}" >&2
+    fi
 }
 
 fix_home_mount_owners() {
@@ -104,6 +148,8 @@ fix_home_mount_owners() {
                 echo "luna-open-terminal: could not change ownership of ${mount_point}" >&2
             fi
         fi
+
+        grant_host_access "$mount_point" "$owner_uid" "$owner_gid"
     done < "$MOUNTINFO_FILE"
 }
 
