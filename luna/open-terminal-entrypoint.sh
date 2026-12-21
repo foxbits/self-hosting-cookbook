@@ -72,11 +72,9 @@ fix_home_mount_owners() {
         fi
 
         home_dir="${HOME_ROOT}/${username}"
-        if [ ! -d "$home_dir" ]; then
+        if ! owner="$(sudo stat -c '%u:%g' "$home_dir" 2>/dev/null)"; then
             continue
         fi
-
-        owner="$(stat -c '%u:%g' "$home_dir")"
         owner_uid="${owner%%:*}"
         owner_gid="${owner#*:}"
         if [ "$owner_uid" = "0" ]; then
@@ -98,7 +96,7 @@ fix_home_mount_owners() {
             fi
         fi
 
-        current_owner="$(stat -c '%u:%g' "$mount_point")"
+        current_owner="$(sudo stat -c '%u:%g' "$mount_point")"
         if [ "$current_owner" != "${owner_uid}:${owner_gid}" ]; then
             if sudo chown "${owner_uid}:${owner_gid}" "$mount_point"; then
                 sudo chmod u+rwx "$mount_point" || true
