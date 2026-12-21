@@ -4,6 +4,10 @@ FROM ${BASE_IMAGE}
 
 USER root
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends acl \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY tools/smart-browser/ /opt/smart-browser/
 COPY open-terminal-entrypoint.sh /usr/local/bin/luna-open-terminal-entrypoint.sh
 
