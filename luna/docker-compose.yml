@@ -25,9 +25,35 @@ services:
       retries: 3
       start_period: 60s
 
+  open-terminal:
+    build:
+      context: .
+      dockerfile: Dockerfile.open-terminal
+      args:
+        BASE_IMAGE: ${OPEN_TERMINAL_BASE_IMAGE:-ghcr.io/open-webui/open-terminal:latest}
+    container_name: luna-open-terminal
+    restart: unless-stopped
+    networks:
+      - home-lab-net
+    volumes:
+      - open-terminal-data:/home
+    environment:
+      - OPEN_TERMINAL_API_KEY=${OPEN_TERMINAL_API_KEY}
+      - OPEN_TERMINAL_MULTI_USER=true
+      - OPEN_TERMINAL_EXECUTE_TIMEOUT=5
+      - FIRECRAWL_API_BASE_URL=${FIRECRAWL_API_BASE_URL}
+      - FIRECRAWL_API_KEY=${FIRECRAWL_API_KEY}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
 networks:
   home-lab-net:
     external: true
 
 volumes:
   openwebui-data:
+  open-terminal-data:

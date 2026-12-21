@@ -1,4 +1,7 @@
-.PHONY: build run run-update update-run create-db delete-db delete-volume clean-disk
+.PHONY: pull build run run-update update-run create-db delete-db delete-volume clean-disk
+
+pull:
+	@echo "Both luna services build from local Dockerfiles; run 'make build' to pull refreshed base images."
 
 build:
 	docker compose build --pull
@@ -14,7 +17,7 @@ delete-db:
 	fi
 
 delete-volume:
-	docker volume rm luna_openwebui-data
+	docker volume rm -f luna_openwebui-data luna_open-terminal-data
 
 run:
 	docker compose down

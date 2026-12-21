@@ -1,0 +1,16 @@
+{
+  "name": "smart-browser",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Code-callable web browsing CLI for Open Terminal backed by the configured Firecrawl-compatible scrape service.",
+  "type": "module",
+  "bin": {
+    "smart-browser": "./smart-browser.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

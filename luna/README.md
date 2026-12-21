@@ -9,13 +9,18 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
     - [For your user](#for-your-user)
     - [For the server](#for-the-server)
     - [Configure crw as search + web fetcher](#configure-crw-as-search--web-fetcher)
+    - [Connect Open Terminal](#connect-open-terminal)
+  - [Tools](#tools)
+    - [Smart Browser](#smart-browser)
   - [Back-up](#back-up)
+  - [Security](#security)
 
 
 ## Understanding the setup
 
 The setup starts the following services:
 - [OpenWebUI](https://docs.openwebui.com/) at port `9707` - can be accessed in browser at [http://localhost:9707](http://localhost:9707)
+- [Open Terminal](https://docs.openwebui.com/features/open-terminal/) as `luna-open-terminal` - a sandboxed Linux workstation (Python, Node, build tools, Chromium, XFCE desktop, LibreOffice, LaTeX) built from the official Open Terminal image plus the local tools in [`tools/`](./tools/) (currently `smart-browser`) and their generated skills. The model can run commands in it, with a file browser and terminal pane beside the chat. It publishes **no host port**: it is reachable only from the OpenWebUI container at `http://luna-open-terminal:8000`, and OpenWebUI proxies the browser traffic.
 
 This stack depends on a SQL database (PostgreSQL) for pgvector and Redis/Valkey for caching. By default it is configured to use a [`datastore-sql`](../datastore-sql/) and [`datastore-memory`](../datastore-memory/) instances already running on the same docker network (`home-lab-net`).
 
@@ -45,6 +50,11 @@ The setup uses the [`.env`](.env) file to define settings used in the docker com
 
 **Branding overlay base image (official upstream):**
 - `OPENWEBUI_BASE_IMAGE`: official OpenWebUI image that the local `Dockerfile` overlays branding onto (default: `ghcr.io/open-webui/open-webui:main` — the standard rolling `main`/`latest` image, not the `-slim` variant). Pin a release tag such as `ghcr.io/open-webui/open-webui:vX.Y.Z` for reproducible deployments.
+
+**Open Terminal (agent terminal container):**
+- `OPEN_TERMINAL_BASE_IMAGE`: official Open Terminal image that the local `Dockerfile.open-terminal` overlays the tools and generated skills onto (default: `ghcr.io/open-webui/open-terminal:latest`). Pin a release tag for reproducible deployments.
+- `OPEN_TERMINAL_API_KEY`: the key OpenWebUI uses to reach the terminal container (generate with `openssl rand -hex 32`) - anyone holding it can run commands in the sandbox, so treat it like a root password. Set it, restart, then add the connection in the UI (see [Connect Open Terminal](#connect-open-terminal)).
+- The same `FIRECRAWL_API_BASE_URL` and `FIRECRAWL_API_KEY` values from the Web Search / Fetch section are also passed to `luna-open-terminal` for `smart-browser` and written to `/etc/smart-browser/smart-browser.env` at container start. Keep `FIRECRAWL_API_KEY` in sync with `CRW_API_KEY` in [`agents-stack`](../agents-stack/) `.env`; there is no separate tool key to maintain.
 
 **Model Configuration:**
 - `DEFAULT_MODELS`: main chat model (default: `moonshotai/kimi-k2.6`) - make sure to use the exact naming from your provider
@@ -101,7 +111,7 @@ The setup uses the [`.env`](.env) file to define settings used in the docker com
 1. The stack runs on the docker network `home-lab-net`. To create it you can use the command `make create-network` from the root of this repository [`self-hosting-cookbook`](../).
 2. This stack depends on a SQL database (PostgreSQL) and Redis/Valkey. By default it is configured to use [`datastore-sql`](../datastore-sql/) - database name `openwebui` - and [`datastore-memory`](../datastore-memory/) instances already running on the same docker network (`home-lab-net`).
 3. Web search and fetch go through [`agents-stack`](../agents-stack/) `crw` (Firecrawl-compatible, host port `9710`, in-network `http://crw:3000`), which itself needs `searxng` + `camofox` healthy — start `agents-stack` first and copy `CRW_API_KEY` from its `.env` into `FIRECRAWL_API_KEY` here.
-4. The stack builds a small branding overlay from the official `ghcr.io/open-webui/open-webui:main` image (standard, non-slim) using the local `Dockerfile`; no source checkout is required. Copy `.env.default` to `.env` and adjust the values. `make build` pulls the latest base image before rebuilding the overlay.
+4. The stack builds two local overlays from official images: OpenWebUI from `ghcr.io/open-webui/open-webui:main` (standard, non-slim) using `Dockerfile` and the local `static/` branding assets, and Open Terminal from `ghcr.io/open-webui/open-terminal:latest` using `Dockerfile.open-terminal` plus `tools/` and the generated skill. No source checkout is required. Copy `.env.default` to `.env` and adjust the values. `make build` pulls the latest base images before rebuilding both overlays.
 
 5. The stack also needs to be exposed through HTTPS to your connecting devices / services and that part is not included here. You can either add a [`caddy`](https://github.com/caddyserver/caddy) reverse proxy (with self-signed certificate) (example [`here`](../firefly/Caddyfile)) and then import the `.crt` certificate to your devices, or use a tunneling service like [cloudflared](https://github.com/cloudflare/cloudflared). If you do not use HTTPS, you won't be able to use the application on mobile phones as PWA.
 6. The stack has pre-configured recommended security settings enabled by default (see the compose file)
@@ -115,9 +125,10 @@ You will have to have `docker` and `docker compose` installed on the host machin
 Make sure that you setup the environment variables correctly.
 
 Then use:
-- `make build` - pull the latest official OpenWebUI base image and build the branding overlay (`Dockerfile` in this directory, `static/` assets)
+- `make pull` - informational only now; both luna services are built from local Dockerfiles, so use `make build` to refresh their official base images
+- `make build` - pull the latest official OpenWebUI and Open Terminal base images and build both overlays (`Dockerfile` with `static/` assets; `Dockerfile.open-terminal` with `tools/` and the generated `smart-browser` skill)
 - `make run` - to just run the system (basic docker compose up command); additionaly it will also create the database `openwebui` on first run, if connected to postgres, since the application itself does not create it
-- `make run-update` - to first rebuild the overlay from the latest official image (build), and then run it (run)
+- `make run-update` - rebuild both overlays from the latest official base images (build), and then run it (run)
 
 OpenWebUI will be available at [http://localhost:9707](http://localhost:9707).
 
@@ -194,8 +205,137 @@ Go to your `WEBUI_URL`. With OAUTH on by default, you will just have to login wi
 1. [`agents-stack`](./../agents-stack/) `crw` exposes the Firecrawl v2 surface OpenWebUI `main` calls (`POST /v2/search`, `/v2/scrape`, plus `/v2/crawl|map|extract`) under the canonical `/firecrawl/*` prefix (root `/v2/*` is a deprecated alias of the same handlers). That is why `FIRECRAWL_API_BASE_URL=http://crw:3000/firecrawl` — OpenWebUI appends `/v2/...` itself.
 2. The `.env` defaults already select direct search plus crw fetch (`WEB_SEARCH_ENGINE=searxng`, `WEB_LOADER_ENGINE=firecrawl`); the Admin Panel values above just mirror them into the DB. After changing `.env`, restart (`make run`) so the env seeds the config.
 
+#### Connect Open Terminal
+1. Generate a key with `openssl rand -hex 32`, set it as `OPEN_TERMINAL_API_KEY` in `.env`, and restart the stack (`make run`).
+2. Go to Settings -> Integrations -> Open Terminal (the **Machines** section, not **Tools**) and click `+`:
+   1. **URL**: `http://luna-open-terminal:8000` - the in-network container name and container port. `localhost` would point at the OpenWebUI container itself, so it never works here.
+   2. **API Key**: the value from `.env`.
+   3. **Auth**: leave it on `Bearer` - it is the only mode that also authenticates the terminal pane, desktop and streamed output websockets.
+   4. **Advanced -> Chat Uploads**: leave it on `Filesystem`, so a file attached in chat is written into the terminal's working folder and the model opens it with its own tools.
+3. Save, make sure the toggle next to the connection is on, and refresh the page. The `Access` button limits the machine to specific users or groups.
+4. In a chat, click the cloud icon in the message input and select the machine. Multi-step shell work needs a model with strong native tool calling (`DEFAULT_FUNCTION_CALLING_MODE=native` is already set); small models fail at the loop even when they can emit a tool call.
+5. Verify the network path from the OpenWebUI container: `docker exec luna-openwebui curl -s http://luna-open-terminal:8000/health` should print `{"status":"ok"}`. If it errors, the two containers cannot see each other on `home-lab-net`.
+6. Confirm the loop with a prompt such as "what operating system are you running on?" - the model should run a command in the terminal and answer from its output.
+
+**Making the terminal available to an automation:** [automations](https://docs.openwebui.com/features/automations/) run in the background and can drive the same machine.
+1. Grant access first: the machine list in an automation editor only lists connections the account may use, so check the connection's `Access` grants. Non-admin users also need the `Features > Automations` permission (off by default) - enable it in Settings -> Groups, or leave it to admins.
+2. Open User Menu -> Automations -> `+` -> Create manually, then under **Properties** pick the machine in the **Machine** list and, if the job should always start in the same place, fill in **Working Directory**. The run starts in that folder and runs commands there; leaving it empty starts in the machine's default folder.
+3. If you would rather not set it per automation, set it once on the model: Workspace -> Models -> edit the model -> **Default machine** (the model's **Machine** capability is on by default). A machine picked in the automation editor overrides the model's.
+4. Keep the work reproducible: agents write into the terminal's per-user home, so a scheduled job should use a fixed folder (and, for anything important, a small script committed there) rather than relying on whatever an earlier interactive session left behind.
+
+Two limits to plan around: an automation gets the machine's command and file tools but **not** the user-shell tools, which belong to the interactive terminal pane; and an automation pointed at a coding agent (`<agent>/<model>`) needs a machine and always posts its result to a chat - that requires an agent CLI signed in inside the container, which this stack's `latest` image does not preinstall (the upstream `agents` image adds Codex and Claude Code). Runs execute with the automation creator's account, so the creator's access grants are what apply.
+
+The terminal runs in multi-user mode (`OPEN_TERMINAL_MULTI_USER=true`), so each OpenWebUI user gets a separate home folder under `/home` and the file browser only shows their own files. This separates workspaces; it is not a boundary between users, see the Security section below.
+
+### Tools
+
+These tools are baked into the Open Terminal image as CLI commands with generated skills. Each tool lives in `luna/tools/<tool-name>/`; see [`tools/AGENTS.md`](./tools/AGENTS.md) for the conventions used to add more.
+
+#### Smart Browser
+
+The Open Terminal image includes a code-callable `smart-browser` CLI for browsing web pages as Markdown, including JavaScript-rendered single-page applications. The agent should call the installed command directly; **do not use `node smart-browser`** - `/usr/local/bin/smart-browser` is a wrapper that runs Node for you.
+
+`smart-browser` reads `FIRECRAWL_API_BASE_URL` and `FIRECRAWL_API_KEY` from `/etc/smart-browser/smart-browser.env`; the entrypoint creates that file at container start from the values in `.env`, so no separate tool configuration is needed.
+
+```bash
+smart-browser tools --json
+smart-browser help browse
+smart-browser call browse '{"url":"https://www.browserscan.net/"}'
+smart-browser call browse '{"url":"https://www.browserscan.net/"}' --raw
+```
+
+For code that needs to parse or filter the result before returning it to the model, call the CLI from Python (or Node) with `--raw`; the JSON response has the page Markdown in `data.markdown`:
+
+```python
+import json
+import subprocess
+
+
+def browse(url):
+    result = subprocess.run(
+        ["smart-browser", "call", "browse", json.dumps({"url": url}), "--raw"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+page = browse("https://example.com")
+print(page["data"]["markdown"][:2000])
+```
+
+**Skill for new and existing terminal users**
+
+New per-user Linux accounts get the skill automatically from `/etc/skel/.agents/skills/smart-browser/SKILL.md`. Existing per-user homes in the `open-terminal-data` volume do not get it on image rebuild, so copy it for all existing users with:
+
+```bash
+docker exec -u root luna-open-terminal sh -c '
+  for home in /home/*; do
+    [ -d "$home" ] || continue
+    install -d "$home/.agents/skills/smart-browser"
+    install -m 0644 /etc/skel/.agents/skills/smart-browser/SKILL.md "$home/.agents/skills/smart-browser/SKILL.md"
+    chown -R --reference="$home" "$home/.agents"
+  done
+'
+```
+
+To copy it for one specific Linux account (list accounts with `docker exec -u root luna-open-terminal ls /home`), replace `<username>` in:
+
+```bash
+docker exec -u root luna-open-terminal sh -c '
+  home=/home/<username>
+  install -d "$home/.agents/skills/smart-browser"
+  install -m 0644 /etc/skel/.agents/skills/smart-browser/SKILL.md "$home/.agents/skills/smart-browser/SKILL.md"
+  chown -R --reference="$home" "$home/.agents"
+'
+```
+
+Alternatively, a user can generate it in their own Open Terminal session (no root needed):
+
+```bash
+mkdir -p ~/.agents/skills/smart-browser
+smart-browser tools --skill ~/.agents/skills/smart-browser/SKILL.md
+```
+
+**Configure the skill in OpenWebUI**
+
+1. Make sure the `luna-open-terminal` overlay image is built and running (`make build`, then `make run`) and the machine connection is enabled.
+2. **Use the terminal-provided skill (automatic):** after refreshing Open WebUI, the skill from the machine appears in a chat's `$` skill picker and in the model skill manifest as `terminal:smart-browser` (requires Open WebUI to support skills from a connected terminal). Select it with `$` in a chat, or attach it to a model via **Workspace -> Models -> edit model -> Skills** if your version lists the terminal skill there. The model loads the skill with `view_skill` and then runs the `smart-browser` commands through the Open Terminal tools.
+3. **Import it manually (alternative):** export the generated skill on the host, then import it in Open WebUI:
+
+   ```bash
+   docker exec luna-open-terminal cat /etc/skel/.agents/skills/smart-browser/SKILL.md > smart-browser-SKILL.md
+   ```
+
+   In Open WebUI go to **Workspace -> Skills -> Import** and upload `smart-browser-SKILL.md` (or click **Create** and paste its contents). The frontmatter fills in the skill name (`smart-browser` / "Smart Browser") and description. Save it and set its access as needed. Attach it to a model under **Workspace -> Models -> edit model -> Skills**, or invoke it per chat with `$`.
+4. **Make sure the model has the terminal:** in chat, click the cloud/machine icon and select `luna-open-terminal`; use a model with native function calling enabled (`DEFAULT_FUNCTION_CALLING_MODE=native`).
+5. **If you do not want to use skills**, add this to the model's system prompt or the chat instead:
+
+   ```text
+   In Open Terminal, use the `smart-browser` CLI to browse web pages:
+   - `smart-browser call browse '{"url":"https://example.com"}'`
+   - `smart-browser call browse '{"url":"https://example.com"}' --raw` to get JSON for parsing in code (`data.markdown` is the page content)
+   Use this instead of requests, urllib, curl, or similar HTTP clients. It supports JavaScript-rendered SPAs. Only print the filtered result you need, not the full page.
+   ```
+
+The agent calls `smart-browser` directly through the Open Terminal shell/code tool; it does not need to know where the script lives or run `node` explicitly.
+
 ### Back-up
 
 The configuration and data will be stored in the `openwebui-data` Docker volume and in the `openwebui` PostgreSQL database - so back this up.
 
+The terminal workspace - every file an agent creates, including the per-user home folders - lives in the `open-terminal-data` Docker volume. Back that up too if the files matter. `make delete-volume` removes it together with `openwebui-data`.
+
 Also back up the `.env` file (contains API keys and configuration).
+
+### Security
+
+Open Terminal is a remote command-execution service, so treat it accordingly. See the [upstream security policy](https://github.com/open-webui/open-terminal/blob/main/SECURITY.md) for the authoritative trust model; the points that matter for this stack:
+
+- **`OPEN_TERMINAL_API_KEY` is a full-access credential.** Anyone holding it can run any command, read any file the service can reach, and install whatever they want. Treat it like a root password, keep it only in `.env`, and rotate it by changing the value and updating the connection in the UI.
+- **The container ships passwordless `sudo`.** Reaching root *inside* the container is documented behaviour of the full image, and it is needed for runtime package installs. That root is confined to the container, not the host — but do not mount the Docker socket into this service, as that would hand it the host's daemon.
+- **No host port is published.** Only `luna-openwebui` reaches it, over `home-lab-net`, and OpenWebUI proxies the browser traffic through the authenticated session. Do not add a `ports:` entry or a reverse-proxy route for `8000`; that would put an API key as the only barrier in front of command execution.
+- **The sandbox shares `home-lab-net` and can read the crw key.** It can reach other containers on that network, including `datastore-sql:5432` and `datastore-memory:6379` (Redis/Valkey, which has no password in this lab). The service still has no `env_file`, so `POSTGRES_PASSWORD`, `WEBUI_SECRET_KEY`, `OPENAI_API_KEY` and other luna secrets do not enter its environment. The deliberate exception is `FIRECRAWL_API_BASE_URL` / `FIRECRAWL_API_KEY`: compose passes them to `luna-open-terminal` for `smart-browser`, and the entrypoint writes them to `/etc/smart-browser/smart-browser.env` (mode `0644`, readable by every per-user account in the container). Treat agents and terminal users as able to use the crw API key; its blast radius is limited to crw (the key is not the Camofox access key), but it is still a credential. If you want a hard boundary instead of good hygiene, attach `luna-openwebui` and `luna-open-terminal` to a dedicated docker network and drop `home-lab-net` from the terminal service, or remove the Firecrawl environment wiring/`smart-browser` tool.
+- **Multi-user mode is not a security boundary.** `OPEN_TERMINAL_MULTI_USER=true` gives every OpenWebUI user their own Linux account and home folder, which keeps day-to-day work apart, but all users share one kernel, process list, network stack, CPU and memory, and root inside the container is reachable. Run it only where every user of this instance is equally trusted. For mutually untrusted users, the upstream answer is one container per user via [Terminals](https://github.com/open-webui/terminals), which requires an enterprise license.
+- **Everything the agent reads reaches your model provider.** Files you attach, repositories you clone and pages the model fetches are copied into the LLM context. Treat terminal/web content as untrusted input — a prompt injected into a fetched page is an instruction your model may follow with shell access — and restrict the machine to specific users or groups with the connection's `Access` grants.
