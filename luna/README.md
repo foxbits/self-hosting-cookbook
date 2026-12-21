@@ -20,7 +20,7 @@ This is the docker compose setup for [OpenWebUI](https://docs.openwebui.com/), a
 
 The setup starts the following services:
 - [OpenWebUI](https://docs.openwebui.com/) at port `9707` - can be accessed in browser at [http://localhost:9707](http://localhost:9707)
-- [Open Terminal](https://docs.openwebui.com/features/open-terminal/) as `luna-open-terminal` - a sandboxed Linux workstation (Python, Node, build tools, Chromium, XFCE desktop, LibreOffice, LaTeX) built from the official Open Terminal image plus the local tools in [`tools/`](./tools/) (currently `smart-browser`) and their generated skills. The model can run commands in it, with a file browser and terminal pane beside the chat. It publishes **no host port**: it is reachable only from the OpenWebUI container at `http://luna-open-terminal:8000`, and OpenWebUI proxies the browser traffic.
+- [Open Terminal](https://docs.openwebui.com/features/open-terminal/) as `luna-open-terminal` - a sandboxed Linux workstation (Python, Node, build tools, Chromium, XFCE desktop, LibreOffice, LaTeX) built from the official Open Terminal image plus the local tools in [`tools/`](./tools/) (currently `smart-browser`) and their generated skills. The model can run commands in it, with a file browser and terminal pane beside the chat. It publishes **no host port**: it is reachable only from the OpenWebUI container at `http://luna-open-terminal:8000`, and OpenWebUI proxies the browser traffic. Extra host folders can be bind-mounted into per-user homes with `OPEN_TERMINAL_MOUNTS` (see [Environment variables](#environment-variables)).
 
 This stack depends on a SQL database (PostgreSQL) for pgvector and Redis/Valkey for caching. By default it is configured to use a [`datastore-sql`](../datastore-sql/) and [`datastore-memory`](../datastore-memory/) instances already running on the same docker network (`home-lab-net`).
 
@@ -54,6 +54,7 @@ The setup uses the [`.env`](.env) file to define settings used in the docker com
 **Open Terminal (agent terminal container):**
 - `OPEN_TERMINAL_BASE_IMAGE`: official Open Terminal image that the local `Dockerfile.open-terminal` overlays the tools and generated skills onto (default: `ghcr.io/open-webui/open-terminal:latest`). Pin a release tag for reproducible deployments.
 - `OPEN_TERMINAL_API_KEY`: the key OpenWebUI uses to reach the terminal container (generate with `openssl rand -hex 32`) - anyone holding it can run commands in the sandbox, so treat it like a root password. Set it, restart, then add the connection in the UI (see [Connect Open Terminal](#connect-open-terminal)).
+- `OPEN_TERMINAL_MOUNTS`: comma-separated list of extra host folders to bind-mount into `luna-open-terminal`, each in the format `<host-folder>:<container-folder>` (default: `/mnt/sda4/open-terminal/u9b242fc7/shared-data:/home/u9b242fc7/shared-data`). Mount container paths inside a user's home under `/home/<username>/...` so that user sees the folder in the terminal; add one entry per user or folder. `make run` regenerates `docker-compose.override.yml` from this list before starting (`make generate-override` does it separately, `make clean-override` removes it); malformed entries stop the generation instead of writing an invalid override.
 - The same `FIRECRAWL_API_BASE_URL` and `FIRECRAWL_API_KEY` values from the Web Search / Fetch section are also passed to `luna-open-terminal` for `smart-browser` and written to `/etc/smart-browser/smart-browser.env` at container start. Keep `FIRECRAWL_API_KEY` in sync with `CRW_API_KEY` in [`agents-stack`](../agents-stack/) `.env`; there is no separate tool key to maintain.
 
 **Model Configuration:**
@@ -127,7 +128,7 @@ Make sure that you setup the environment variables correctly.
 Then use:
 - `make pull` - informational only now; both luna services are built from local Dockerfiles, so use `make build` to refresh their official base images
 - `make build` - pull the latest official OpenWebUI and Open Terminal base images and build both overlays (`Dockerfile` with `static/` assets; `Dockerfile.open-terminal` with `tools/` and the generated `smart-browser` skill)
-- `make run` - to just run the system (basic docker compose up command); additionaly it will also create the database `openwebui` on first run, if connected to postgres, since the application itself does not create it
+- `make run` - to just run the system (basic docker compose up command); additionaly it will also create the database `openwebui` on first run, if connected to postgres, since the application itself does not create it, and it regenerates `docker-compose.override.yml` from `OPEN_TERMINAL_MOUNTS` before starting
 - `make run-update` - rebuild both overlays from the latest official base images (build), and then run it (run)
 
 OpenWebUI will be available at [http://localhost:9707](http://localhost:9707).
