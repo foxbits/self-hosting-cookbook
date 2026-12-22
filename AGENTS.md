@@ -128,6 +128,8 @@ Conventions:
 - `env_file: - .env` is preferred; all env vars come from the user's `.env` (copied from
   `.env.default`). Add an `environment:` block **only** for derived/computed values that
   interpolate env vars (e.g. `DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@datastore-sql:5432/db`).
+- Do **not** put default values inline in `docker-compose.yml` env interpolation (no
+  `${VAR:-default}`). Reference env vars as plain `${VAR}`; keep defaults in `.env.default`.
 - `healthcheck`: use the upstream service's health endpoint if it has one
   (`/status`, `/health`, `/healthz`, `pg_isready`, etc.). Omit only if the image has none.
 - Volumes: **bind mounts** (`./<dir>:...`) for simple single-host state that is easy to back up;
@@ -136,9 +138,10 @@ Conventions:
 ### 2. `.env.default`
 
 Committed example values with inline comments. The user copies it to `.env` (gitignored) and
-edits. Include every env var the service needs. Use `CHANGE_ME`/placeholder values for secrets
-and document how to generate real ones (e.g. `# generate with: openssl rand -hex 32`).
-Comment out optional vars.
+edits. Include every env var the service needs. This is the only place for env var defaults —
+`docker-compose.yml` must reference them as plain `${VAR}` without inline fallbacks. Use
+`CHANGE_ME`/placeholder values for secrets and document how to generate real ones
+(e.g. `# generate with: openssl rand -hex 32`). Comment out optional vars.
 
 Keep comments minimal: values plus at most a one-line generation hint or a
 "must match X" sync note. Do not explain variables here — every key in

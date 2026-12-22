@@ -1,0 +1,42 @@
+services:
+  books-manager:
+    image: ${APP_IMAGE}
+    container_name: books-manager
+    restart: unless-stopped
+    init: true
+    networks:
+      - home-lab-net
+    ports:
+      - "9865:3000"
+    env_file:
+      - .env
+    environment:
+      PUID: ${STACK_UID}
+      PGID: ${STACK_GID}
+    volumes:
+      - "${BOOKS_HOST_PATH}:/books"
+      - ./data/app:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 4 -O /dev/null http://127.0.0.1:3000/api/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+networks:
+  home-lab-net:
+    external: true
